@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow, noarchive" />
+  <title>naomiland</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 6' shape-rendering='crispEdges'%3E%3Cpath fill='%23d0647e' d='M1 0h2v1h1V0h2v1h1v2H6v1H5v1H4v1H3V5H2V4H1V3H0V1h1z'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- LOGIN -->
+  <main id="login-view" class="center" hidden>
+    <section class="window login-window">
+      <div class="titlebar"><span>naomiland.exe</span><span class="dots"><i></i><i></i><i></i></span></div>
+      <div class="window-body">
+        <div class="pixel-heart big" aria-hidden="true"></div>
+        <h1 class="logo">naomiland</h1>
+        <p class="muted">a little corner of the internet, just for you.</p>
+        <form id="login-form" autocomplete="on">
+          <label>username <input id="login-user" name="username" autocomplete="username" required /></label>
+          <label>password <input id="login-pass" name="password" type="password" autocomplete="current-password" required /></label>
+          <button class="btn primary" type="submit">enter ♥</button>
+          <p id="login-error" class="error" role="alert"></p>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <!-- APP -->
+  <div id="app-view" hidden>
+    <header class="site-header">
+      <div class="brand"><div class="pixel-heart" aria-hidden="true"></div><span class="logo">naomiland</span></div>
+      <nav class="tabs" role="tablist">
+        <button class="tab" data-tab="letters" role="tab">daily letters</button>
+        <button class="tab" data-tab="promises" role="tab">our promises</button>
+        <button class="tab" data-tab="facetime" role="tab">facetime</button>
+      </nav>
+      <div class="whoami">
+        <span id="who-label"></span>
+        <button id="logout-btn" class="btn small ghost">log out</button>
+      </div>
+    </header>
+
+    <main class="content">
+      <!-- DAILY LETTERS -->
+      <section id="tab-letters" class="tab-panel" hidden>
+        <div id="composer" class="window" hidden>
+          <div class="titlebar"><span id="composer-title">new_letter.txt</span><span class="dots"><i></i><i></i><i></i></span></div>
+          <form id="post-form" class="window-body stack">
+            <div class="row">
+              <label class="grow">title <input id="post-title" maxlength="200" required placeholder="today was..." /></label>
+              <label>date <input id="post-date" type="date" required /></label>
+            </div>
+            <label>letter
+              <textarea id="post-body" rows="10" required placeholder="Tell her about your day and what's on your mind. **bold**, *italic*, - lists and blank lines between paragraphs all work."></textarea>
+            </label>
+            <div class="row end">
+              <button type="button" id="post-cancel" class="btn ghost" hidden>cancel edit</button>
+              <button class="btn primary" type="submit" id="post-submit">post letter ♥</button>
+            </div>
+          </form>
+        </div>
+        <div id="posts"></div>
+      </section>
+
+      <!-- PROMISES DOC -->
+      <section id="tab-promises" class="tab-panel" hidden>
+        <div class="window doc-window">
+          <div class="titlebar"><span>our_goals_and_promises.doc</span><span class="dots"><i></i><i></i><i></i></span></div>
+          <div class="window-body">
+            <div class="doc-toolbar">
+              <span id="doc-updated" class="muted"></span>
+              <span class="row">
+                <button id="doc-edit" class="btn small" hidden>edit</button>
+                <button id="doc-cancel" class="btn small ghost" hidden>cancel</button>
+                <button id="doc-save" class="btn small primary" hidden>save</button>
+              </span>
+            </div>
+            <nav id="doc-toc" class="toc" hidden></nav>
+            <article id="doc-view" class="paper"></article>
+            <div id="doc-editor" class="doc-editor" hidden>
+              <textarea id="doc-text" spellcheck="true"></textarea>
+              <article id="doc-preview" class="paper"></article>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- FACETIME PLANNER -->
+      <section id="tab-facetime" class="tab-panel" hidden>
+        <div class="window">
+          <div class="titlebar"><span>facetime_planner.cal</span><span class="dots"><i></i><i></i><i></i></span></div>
+          <div class="window-body">
+            <div id="ft-banner" class="banner"></div>
+            <div class="week-nav">
+              <button id="wk-prev" class="btn small" aria-label="previous week">◀</button>
+              <strong id="wk-label"></strong>
+              <button id="wk-next" class="btn small" aria-label="next week">▶</button>
+              <button id="wk-today" class="btn small ghost">this week</button>
+            </div>
+            <p class="muted help">Tap the hours you're free. Hearts are times you're <em>both</em> free; tap a heart's button below to lock in the FaceTime. <span id="save-status"></span></p>
+            <div class="legend">
+              <span><i class="sw me"></i> me</span>
+              <span><i class="sw them"></i> <span id="them-name">them</span></span>
+              <span><i class="sw both"></i> both ♥</span>
+              <span><i class="sw locked"></i> locked in</span>
+            </div>
+            <div class="grid-wrap"><div id="cal-grid" class="cal-grid"></div></div>
+            <h3 class="pixel-h">times you're both free</h3>
+            <div id="overlap-list" class="overlap-list"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer class="site-footer">made with ♥ by semaj</footer>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

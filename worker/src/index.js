@@ -1,0 +1,296 @@
+// naomiland API — Cloudflare Worker + D1
+//
+// Secrets (set with `npx wrangler secret put NAME`, never committed):
+//   NAOMI_PASS      Naomi's password   (username comes from NAOMI_USER var)
+//   ADMIN_PASS      Semaj's password   (username comes from ADMIN_USER var)
+//   SESSION_SECRET  any long random string, used to sign login tokens
+
+const TOKEN_DAYS = 30;
+const SLOT_RE = /^[0-6]-([01]?\d|2[0-3])$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export default {
+  async fetch(request, env) {
+    const cors = corsHeaders(request, env);
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+
+    try {
+      const res = await route(request, env);
+      for (const [k, v] of Object.entries(cors)) res.headers.set(k, v);
+      return res;
+    } catch (err) {
+      const status = err.status || 500;
+      const msg = status === 500 ? "Something went wrong." : err.message;
+      if (status === 500) console.error(err);
+      return json({ error: msg }, status, cors);
+    }
+  },
+};
+
+async function route(request, env) {
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  const m = request.method;
+
+  if (path === "/" && m === "GET") return json({ ok: true, app: "naomiland" });
+  if (path === "/login" && m === "POST") return login(request, env);
+
+  // Everything below needs a valid token.
+  const user = await authenticate(request, env);
+
+  if (path === "/me" && m === "GET") return json({ user });
+
+  // ---- Daily posts ----
+  if (path === "/posts" && m === "GET") return listPosts(env);
+  if (path === "/posts" && m === "POST") { admin(user); return createPost(request, env); }
+
+  let mm;
+  if ((mm = path.match(/^\/posts\/(\d+)$/))) {
+    const id = Number(mm[1]);
+    if (m === "PUT") { admin(user); return updatePost(request, env, id); }
+    if (m === "DELETE") {
+      admin(user);
+      await env.DB.prepare("DELETE FROM comments WHERE post_id = ?").bind(id).run();
+      await env.DB.prepare("DELETE FROM posts WHERE id = ?").bind(id).run();
+      return json({ ok: true });
+    }
+  }
+  if ((mm = path.match(/^\/posts\/(\d+)\/comments$/)) && m === "POST") {
+    return addComment(request, env, Number(mm[1]), user);
+  }
+  if ((mm = path.match(/^\/comments\/(\d+)$/)) && m === "DELETE") {
+    const id = Number(mm[1]);
+    const row = await env.DB.prepare("SELECT author FROM comments WHERE id = ?").bind(id).first();
+    if (!row) throw httpError(404, "Comment not found.");
+    if (user.role !== "admin" && row.author !== user.who) throw httpError(403, "You can only delete your own comments.");
+    await env.DB.prepare("DELETE FROM comments WHERE id = ?").bind(id).run();
+    return json({ ok: true });
+  }
+
+  // ---- The long document ----
+  if (path === "/doc" && m === "GET") {
+    const row = await env.DB.prepare("SELECT body, updated_at FROM doc WHERE id = 1").first();
+    return json(row || { body: "", updated_at: null });
+  }
+  if (path === "/doc" && m === "PUT") {
+    admin(user);
+    const { body } = await readJson(request);
+    if (typeof body !== "string" || body.length > 500_000) throw httpError(400, "Document text is missing or too long.");
+    await env.DB.prepare(
+      "INSERT INTO doc (id, body, updated_at) VALUES (1, ?, datetime('now')) " +
+      "ON CONFLICT(id) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at"
+    ).bind(body).run();
+    return json({ ok: true });
+  }
+
+  // ---- Availability + FaceTime ----
+  if (path === "/availability" && m === "GET") {
+    const week = url.searchParams.get("week");
+    checkWeek(week);
+    const { results } = await env.DB.prepare(
+      "SELECT who, slot FROM availability WHERE week_start = ?"
+    ).bind(week).all();
+    const ft = await env.DB.prepare(
+      "SELECT slot, note, set_by, updated_at FROM facetime WHERE week_start = ?"
+    ).bind(week).first();
+    const out = { naomi: [], semaj: [] };
+    for (const r of results) (out[r.who] ||= []).push(r.slot);
+    return json({ week, availability: out, facetime: ft || null });
+  }
+  if (path === "/availability" && m === "PUT") {
+    // Each person edits only their own slots.
+    const { week, slots } = await readJson(request);
+    checkWeek(week);
+    if (!Array.isArray(slots) || slots.length > 168 || !slots.every((s) => SLOT_RE.test(s))) {
+      throw httpError(400, "Bad slot list.");
+    }
+    const stmts = [env.DB.prepare("DELETE FROM availability WHERE week_start = ? AND who = ?").bind(week, user.who)];
+    for (const s of new Set(slots)) {
+      stmts.push(env.DB.prepare("INSERT INTO availability (week_start, who, slot) VALUES (?, ?, ?)").bind(week, user.who, s));
+    }
+    await env.DB.batch(stmts);
+    return json({ ok: true });
+  }
+  if (path === "/facetime" && m === "PUT") {
+    const { week, slot, note } = await readJson(request);
+    checkWeek(week);
+    if (slot === null) {
+      await env.DB.prepare("DELETE FROM facetime WHERE week_start = ?").bind(week).run();
+      return json({ ok: true });
+    }
+    if (!SLOT_RE.test(slot || "")) throw httpError(400, "Bad time slot.");
+    await env.DB.prepare(
+      "INSERT INTO facetime (week_start, slot, note, set_by, updated_at) VALUES (?, ?, ?, ?, datetime('now')) " +
+      "ON CONFLICT(week_start) DO UPDATE SET slot = excluded.slot, note = excluded.note, set_by = excluded.set_by, updated_at = excluded.updated_at"
+    ).bind(week, slot, String(note || "").slice(0, 200), user.who).run();
+    return json({ ok: true });
+  }
+
+  throw httpError(404, "Not found.");
+}
+
+// ---------- posts ----------
+
+async function listPosts(env) {
+  const { results: posts } = await env.DB.prepare(
+    "SELECT id, post_date, title, body, created_at, updated_at FROM posts ORDER BY post_date DESC, id DESC"
+  ).all();
+  const { results: comments } = await env.DB.prepare(
+    "SELECT id, post_id, author, body, created_at FROM comments ORDER BY id ASC"
+  ).all();
+  const byPost = {};
+  for (const c of comments) (byPost[c.post_id] ||= []).push(c);
+  return json(posts.map((p) => ({ ...p, comments: byPost[p.id] || [] })));
+}
+
+function cleanPost(data) {
+  const title = String(data.title || "").trim();
+  const body = String(data.body || "").trim();
+  const post_date = String(data.post_date || "");
+  if (!title || title.length > 200) throw httpError(400, "Give the post a title (under 200 characters).");
+  if (!body || body.length > 100_000) throw httpError(400, "The post needs some text.");
+  if (!DATE_RE.test(post_date)) throw httpError(400, "Bad date.");
+  return { title, body, post_date };
+}
+
+async function createPost(request, env) {
+  const p = cleanPost(await readJson(request));
+  const r = await env.DB.prepare(
+    "INSERT INTO posts (post_date, title, body) VALUES (?, ?, ?)"
+  ).bind(p.post_date, p.title, p.body).run();
+  return json({ ok: true, id: r.meta.last_row_id }, 201);
+}
+
+async function updatePost(request, env, id) {
+  const p = cleanPost(await readJson(request));
+  const r = await env.DB.prepare(
+    "UPDATE posts SET post_date = ?, title = ?, body = ?, updated_at = datetime('now') WHERE id = ?"
+  ).bind(p.post_date, p.title, p.body, id).run();
+  if (!r.meta.changes) throw httpError(404, "Post not found.");
+  return json({ ok: true });
+}
+
+async function addComment(request, env, postId, user) {
+  const { body } = await readJson(request);
+  const text = String(body || "").trim();
+  if (!text || text.length > 5000) throw httpError(400, "Comment is empty or too long.");
+  const post = await env.DB.prepare("SELECT id FROM posts WHERE id = ?").bind(postId).first();
+  if (!post) throw httpError(404, "Post not found.");
+  await env.DB.prepare("INSERT INTO comments (post_id, author, body) VALUES (?, ?, ?)").bind(postId, user.who, text).run();
+  return json({ ok: true }, 201);
+}
+
+// ---------- auth ----------
+
+async function login(request, env) {
+  const { username, password } = await readJson(request);
+  const u = String(username || "").trim().toLowerCase();
+  const p = String(password || "");
+
+  let user = null;
+  if (u === String(env.NAOMI_USER).toLowerCase() && (await safeEqual(p, env.NAOMI_PASS, env))) {
+    user = { who: "naomi", role: "reader" };
+  } else if (u === String(env.ADMIN_USER).toLowerCase() && (await safeEqual(p, env.ADMIN_PASS, env))) {
+    user = { who: "semaj", role: "admin" };
+  }
+  if (!user) {
+    await new Promise((r) => setTimeout(r, 600)); // slow down guessing
+    throw httpError(401, "Wrong username or password.");
+  }
+  const exp = Math.floor(Date.now() / 1000) + TOKEN_DAYS * 86400;
+  const token = await sign({ ...user, exp }, env.SESSION_SECRET);
+  return json({ token, user });
+}
+
+async function authenticate(request, env) {
+  const h = request.headers.get("Authorization") || "";
+  const token = h.startsWith("Bearer ") ? h.slice(7) : "";
+  const payload = token && (await verify(token, env.SESSION_SECRET));
+  if (!payload || payload.exp < Date.now() / 1000) throw httpError(401, "Please log in.");
+  return { who: payload.who, role: payload.role };
+}
+
+function admin(user) {
+  if (user.role !== "admin") throw httpError(403, "Only Semaj can do that.");
+}
+
+const enc = new TextEncoder();
+const b64url = (buf) =>
+  btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const fromB64url = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+
+async function hmacKey(secret) {
+  if (!secret) throw new Error("SESSION_SECRET is not set");
+  return crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+}
+
+async function sign(payload, secret) {
+  const body = b64url(enc.encode(JSON.stringify(payload)));
+  const sig = await crypto.subtle.sign("HMAC", await hmacKey(secret), enc.encode(body));
+  return `${body}.${b64url(sig)}`;
+}
+
+async function verify(token, secret) {
+  const [body, sig] = token.split(".");
+  if (!body || !sig) return null;
+  try {
+    const ok = await crypto.subtle.verify("HMAC", await hmacKey(secret), fromB64url(sig), enc.encode(body));
+    return ok ? JSON.parse(new TextDecoder().decode(fromB64url(body))) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Compare passwords without leaking length/timing: HMAC both, compare digests.
+async function safeEqual(a, b, env) {
+  if (!b) return false;
+  const key = await hmacKey(env.SESSION_SECRET);
+  const [x, y] = await Promise.all([
+    crypto.subtle.sign("HMAC", key, enc.encode(a)),
+    crypto.subtle.sign("HMAC", key, enc.encode(b)),
+  ]);
+  const ax = new Uint8Array(x), by = new Uint8Array(y);
+  let diff = 0;
+  for (let i = 0; i < ax.length; i++) diff |= ax[i] ^ by[i];
+  return diff === 0;
+}
+
+// ---------- helpers ----------
+
+function corsHeaders(request, env) {
+  const origin = request.headers.get("Origin") || "";
+  const allowed = String(env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean);
+  const ok = allowed.includes(origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+  return {
+    "Access-Control-Allow-Origin": ok ? origin : allowed[0] || "null",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Access-Control-Max-Age": "86400",
+    Vary: "Origin",
+  };
+}
+
+function checkWeek(week) {
+  if (!DATE_RE.test(week || "")) throw httpError(400, "Bad week.");
+}
+
+async function readJson(request) {
+  try {
+    return await request.json();
+  } catch {
+    throw httpError(400, "Expected JSON.");
+  }
+}
+
+function json(data, status = 200, headers = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json", ...headers },
+  });
+}
+
+function httpError(status, message) {
+  const e = new Error(message);
+  e.status = status;
+  return e;
+}

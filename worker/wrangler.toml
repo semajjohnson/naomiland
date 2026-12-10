@@ -1,0 +1,14 @@
+name = "naomiland-api"
+main = "src/index.js"
+compatibility_date = "2025-11-01"
+
+[vars]
+NAOMI_USER = "naomi8"
+ADMIN_USER = "semaj"
+ALLOWED_ORIGINS = "https://semajjohnson.github.io"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "naomiland"
+# Paste the id that `npx wrangler d1 create naomiland` prints:
+database_id = "REPLACE_WITH_YOUR_D1_ID"
