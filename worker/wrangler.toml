@@ -10,5 +10,4 @@ ALLOWED_ORIGINS = "https://semajjohnson.github.io"
 [[d1_databases]]
 binding = "DB"
 database_name = "naomiland"
-# Paste the id that `npx wrangler d1 create naomiland` prints:
-database_id = "REPLACE_WITH_YOUR_D1_ID"
+database_id = "d6768d22-8d93-4911-ba9a-cf52e696ce67"
