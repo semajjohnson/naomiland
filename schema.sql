@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS doc (
   body       TEXT NOT NULL,
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
-INSERT OR IGNORE INTO doc (id, body) VALUES (1, '# Our Goals & Promises
+INSERT OR IGNORE INTO doc (id, body) VALUES (1, '# My Process & Promises
 
 Write the first version from the Edit button.');
 

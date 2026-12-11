@@ -1,6 +1,6 @@
 # naomiland
 
-A private site for Naomi: daily letters with comments, our goals & promises doc, and a weekly FaceTime planner.
+A private site for Naomi: daily letters with comments, my process & promises doc, and a weekly FaceTime planner.
 
 - Front end: GitHub Pages (`index.html`, `styles.css`, `app.js`)
 - API: Cloudflare Worker + D1 (`worker/`, `schema.sql`)
@@ -47,7 +47,7 @@ Site: https://semajjohnson.github.io/naomiland/
 Log in as `semaj` on the site:
 
 - **daily letters** → write in the box at the top → *post letter*. Use *edit* / *delete* on any letter.
-- **our promises** → *edit* → type on the left, preview on the right → *save*.
+- **my process & promises** → *edit* → type on the left, preview on the right → *save*.
 - **facetime** → tap or drag over the hours you're free (it saves itself). Hearts = both free. Tap a heart's button to lock in the call.
 
 Formatting in letters and the doc:
