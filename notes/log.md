@@ -27,6 +27,10 @@
 - Gotcha: a line starting with `- ` in a letter renders as a bullet, so sign letters `— Semaj`.
 - Added `notes/context.md` and `notes/log.md`.
 
+## 2026-12-11: login tagline
+
+- Changed the login page tagline to "a process journal & digital reminder of my commitment to you."
+
 ## To do
 
 - [ ] Set `ADMIN_PASS`: `cd worker && npx wrangler secret put ADMIN_PASS`
