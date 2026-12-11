@@ -42,4 +42,4 @@
 ## To do
 
 - [x] Set `ADMIN_PASS`: `cd worker && npx wrangler secret put ADMIN_PASS`
-- [ ] Log in as `semaj` and test all three tabs on desktop and phone
+- [x] Log in as `semaj` and test all three tabs on desktop and phone
