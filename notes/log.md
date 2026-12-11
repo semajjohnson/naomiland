@@ -31,8 +31,15 @@
 
 - Changed the login page tagline to "a process journal & digital reminder of my commitment to you."
 
+## 2026-12-11: Pages deploy fix
+
+- Problem: pushes from the Codespace didn't trigger GitHub Pages rebuilds (the site was stuck on `31319ea`).
+- Fix: added `.github/workflows/pages.yml`, which deploys on every push to `main` and
+  can also be run by hand from the Actions tab. It publishes only `index.html`, `app.js`,
+  `styles.css` and `robots.txt`, so `notes/` and `worker/` aren't served on the site.
+- Verified the new tagline is live and `/notes/context.md` returns a 404.
+
 ## To do
 
 - [ ] Set `ADMIN_PASS`: `cd worker && npx wrangler secret put ADMIN_PASS`
-- [ ] Turn on GitHub Pages: Settings → Pages → Deploy from a branch → `main` / root → Save
 - [ ] Log in as `semaj` and test all three tabs on desktop and phone
