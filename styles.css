@@ -125,7 +125,7 @@ input:focus, textarea:focus { outline: 3px dashed var(--rose); outline-offset: 2
 }
 .tab:hover { border-color: var(--line); }
 .tab.active { background: var(--butter); border-color: var(--line); box-shadow: 3px 3px 0 var(--line); }
-.whoami { display: flex; align-items: center; gap: 10px; font-size: 20px; }
+.whoami { display: flex; align-items: center; gap: 10px; font-size: 20px; margin-left: auto; }
 .badge { font-family: var(--pixel); font-size: 8px; background: var(--sage-soft); border: 2px solid var(--line); padding: 4px 6px; }
 
 .content { max-width: 860px; margin: 0 auto; padding: 32px 20px 20px; }
@@ -225,8 +225,14 @@ input:focus, textarea:focus { outline: 3px dashed var(--rose); outline-offset: 2
   font-size: 20px; z-index: 20;
 }
 
+@media (max-width: 1180px) {
+  .tabs { order: 3; flex-basis: 100%; }
+}
+
 @media (max-width: 640px) {
   body { font-size: 20px; }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .tab { padding: 9px 6px; }
   .site-header { padding: 10px 12px; }
   .tabs { order: 3; flex-basis: 100%; }
   .content { padding: 20px 12px; }
@@ -234,4 +240,100 @@ input:focus, textarea:focus { outline: 3px dashed var(--rose); outline-offset: 2
   .paper { padding: 16px; }
   .comment.naomi { margin-right: 12px; }
   .comment.semaj { margin-left: 12px; }
+}
+
+/* ---------- feedback box ---------- */
+.tab-badge {
+  display: inline-block; min-width: 18px; padding: 3px 4px; margin-left: 4px;
+  background: var(--rose); color: #fff; border: 2px solid var(--line);
+  font-size: 8px; line-height: 1; text-align: center;
+  animation: blink 1.2s steps(2) infinite;
+}
+@keyframes blink { 50% { transform: translateY(-2px); } }
+.center-text { text-align: center; }
+.check-label { display: flex; align-items: center; gap: 10px; color: var(--ink); font-size: 20px; cursor: pointer; }
+.check-label input { width: 20px; height: 20px; accent-color: var(--rose); margin: 0; }
+#rating-share-wrap { justify-content: center; margin-top: 8px; }
+.rating-body .pixel-h { margin-top: 4px; }
+#rating-sub { margin: 10px 0 0; }
+
+/* milk glasses */
+.milk-row { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; padding: 10px 0 4px; }
+.milk {
+  background: none; border: none; padding: 6px 4px 0; cursor: pointer;
+  transition: transform 0.15s steps(2);
+}
+.milk:disabled { cursor: default; }
+.milk:not(:disabled):hover { transform: rotate(-8deg) translateY(-3px); }
+.milk:not(:disabled):active { transform: rotate(-14deg) translateY(-1px); }
+.milk:focus-visible { outline: 3px dashed var(--rose); outline-offset: 2px; }
+.glass {
+  display: block; position: relative; overflow: hidden;
+  width: 46px; height: 62px;
+  border: 3px solid var(--line); border-top: none; border-bottom-width: 7px;
+  background: #dfe9ea;                    /* empty glass: cool tint */
+  box-shadow: inset -6px 0 0 rgba(58, 46, 42, 0.08);
+}
+.glass::before {                          /* rim */
+  content: ""; position: absolute; top: 0; left: -3px; right: -3px; height: 3px; background: var(--line); z-index: 3;
+}
+.glass::after {                           /* pixel shine */
+  content: ""; position: absolute; top: 9px; left: 6px; width: 4px; height: 16px; background: rgba(255, 255, 255, 0.9); z-index: 3;
+}
+.fill {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 0;
+  background: #fff;
+  box-shadow: inset 0 5px 0 #efe6d4, inset -6px 0 0 #ece4d6;  /* foam line + side shade */
+  transition: height 0.5s steps(6);
+}
+.milk.full .fill { height: 82%; animation: slosh 2.4s steps(4) infinite; }
+.milk.pour .fill { animation: pour 0.7s steps(7) both, slosh 2.4s steps(4) 0.7s infinite; animation-delay: calc(var(--d) * 0.18s), calc(var(--d) * 0.18s + 0.7s); }
+@keyframes pour { from { height: 0; } to { height: 82%; } }
+@keyframes slosh {
+  0%, 100% { clip-path: polygon(0 4px, 100% 0, 100% 100%, 0 100%); }
+  50%      { clip-path: polygon(0 0, 100% 4px, 100% 100%, 0 100%); }
+}
+.bub { position: absolute; width: 4px; height: 4px; background: #f1ebe0; bottom: 4px; opacity: 0; z-index: 2; }
+.milk.full .bub { animation: bubble 2.8s steps(6) infinite; }
+.bub.b1 { left: 12px; }
+.bub.b2 { left: 22px; animation-delay: 0.9s !important; }
+.bub.b3 { left: 30px; animation-delay: 1.8s !important; }
+@keyframes bubble {
+  0% { transform: translateY(0); opacity: 0; }
+  20% { opacity: 1; }
+  80% { transform: translateY(-34px); opacity: 1; }
+  100% { transform: translateY(-38px); opacity: 0; }
+}
+.milk-row.locked .glass { background: var(--paper-2); }
+.milk-row.locked .glass::after { content: "?"; background: none; top: 18px; left: 0; right: 0; width: auto; height: auto;
+  text-align: center; font-family: var(--pixel); font-size: 14px; color: var(--ink-soft); }
+.bub { background: #e6dccb; }
+
+/* requests */
+.req { border: 2px solid var(--line); background: var(--butter); padding: 8px 12px; margin-bottom: 10px; }
+.req.done { background: var(--paper-2); }
+.req p { margin: 0 0 4px; }
+.req .meta { font-size: 17px; color: var(--ink-soft); display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.req .del { background: none; border: none; color: var(--ink-soft); cursor: pointer; font: inherit; font-size: 16px; padding: 0; }
+.req .del:hover { color: var(--rose); }
+#req-list > :last-child { margin-bottom: 0; }
+
+/* notes */
+.fb-note.unread .titlebar { background: var(--butter); }
+.fb-note.unread { box-shadow: 4px 4px 0 var(--rose); }
+.answer-to { font-size: 18px; color: var(--ink-soft); border-left: 4px solid var(--butter); padding: 2px 10px; margin-bottom: 12px; }
+.fb-status { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 8px; font-size: 18px; }
+
+/* pop-up notice */
+.notice-backdrop {
+  position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 20px;
+  background: rgba(58, 46, 42, 0.35);
+}
+.notice { width: min(380px, 100%); text-align: center; margin: 0; animation: popin 0.3s steps(3); }
+.notice p { font-size: 22px; margin: 0 0 16px; }
+@keyframes popin { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .milk.full .fill, .milk.pour .fill, .milk.full .bub, .tab-badge, .pixel-heart.big, .notice { animation: none !important; }
+  .milk.pour .fill { height: 82%; }
 }

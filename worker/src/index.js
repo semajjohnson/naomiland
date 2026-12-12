@@ -126,7 +126,135 @@ async function route(request, env) {
     return json({ ok: true });
   }
 
+  // ---- Feedback box ----
+  if (path === "/feedback" && m === "GET") return listFeedback(env, user);
+  if (path === "/feedback/summary" && m === "GET") return feedbackSummary(env, user);
+  if (path === "/feedback" && m === "POST") { naomiOnly(user); return createFeedback(request, env); }
+  if ((mm = path.match(/^\/feedback\/(\d+)$/)) && m === "DELETE") {
+    naomiOnly(user);
+    const id = Number(mm[1]);
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM feedback_replies WHERE feedback_id = ?").bind(id),
+      env.DB.prepare("DELETE FROM feedback WHERE id = ?").bind(id),
+    ]);
+    return json({ ok: true });
+  }
+  if ((mm = path.match(/^\/feedback\/(\d+)\/read$/)) && m === "PUT") {
+    admin(user);
+    const { read } = await readJson(request);
+    const r = await env.DB.prepare(
+      read ? "UPDATE feedback SET read_at = datetime('now') WHERE id = ?" : "UPDATE feedback SET read_at = NULL WHERE id = ?"
+    ).bind(Number(mm[1])).run();
+    if (!r.meta.changes) throw httpError(404, "Feedback not found.");
+    return json({ ok: true });
+  }
+  if ((mm = path.match(/^\/feedback\/(\d+)\/allow-reply$/)) && m === "PUT") {
+    naomiOnly(user);
+    const { allow_reply } = await readJson(request);
+    const r = await env.DB.prepare("UPDATE feedback SET allow_reply = ? WHERE id = ?").bind(allow_reply ? 1 : 0, Number(mm[1])).run();
+    if (!r.meta.changes) throw httpError(404, "Feedback not found.");
+    return json({ ok: true });
+  }
+  if ((mm = path.match(/^\/feedback\/(\d+)\/replies$/)) && m === "POST") {
+    return addFeedbackReply(request, env, Number(mm[1]), user);
+  }
+  if ((mm = path.match(/^\/feedback-replies\/(\d+)$/)) && m === "DELETE") {
+    const id = Number(mm[1]);
+    const row = await env.DB.prepare("SELECT author FROM feedback_replies WHERE id = ?").bind(id).first();
+    if (!row) throw httpError(404, "Reply not found.");
+    if (row.author !== user.who) throw httpError(403, "You can only delete your own replies.");
+    await env.DB.prepare("DELETE FROM feedback_replies WHERE id = ?").bind(id).run();
+    return json({ ok: true });
+  }
+  if (path === "/feedback-requests" && m === "POST") {
+    admin(user);
+    const { prompt } = await readJson(request);
+    const text = String(prompt || "").trim();
+    if (!text || text.length > 2000) throw httpError(400, "Write what you'd like feedback on (under 2000 characters).");
+    const r = await env.DB.prepare("INSERT INTO feedback_requests (prompt) VALUES (?)").bind(text).run();
+    return json({ ok: true, id: r.meta.last_row_id }, 201);
+  }
+  if ((mm = path.match(/^\/feedback-requests\/(\d+)$/)) && m === "DELETE") {
+    admin(user);
+    await env.DB.prepare("DELETE FROM feedback_requests WHERE id = ?").bind(Number(mm[1])).run();
+    return json({ ok: true });
+  }
+  if (path === "/rating" && m === "PUT") {
+    naomiOnly(user);
+    const { glasses, shared } = await readJson(request);
+    const g = Number(glasses);
+    if (!Number.isInteger(g) || g < 0 || g > 5) throw httpError(400, "Rating must be 0 to 5 glasses.");
+    await env.DB.prepare(
+      "INSERT INTO rating (id, glasses, shared, updated_at) VALUES (1, ?, ?, datetime('now')) " +
+      "ON CONFLICT(id) DO UPDATE SET glasses = excluded.glasses, shared = excluded.shared, updated_at = excluded.updated_at"
+    ).bind(g, shared ? 1 : 0).run();
+    return json({ ok: true });
+  }
+
   throw httpError(404, "Not found.");
+}
+
+// ---------- feedback ----------
+
+async function listFeedback(env, user) {
+  const [fb, replies, requests, rating] = await env.DB.batch([
+    env.DB.prepare("SELECT f.id, f.body, f.allow_reply, f.request_id, f.read_at, f.created_at, r.prompt AS request_prompt FROM feedback f LEFT JOIN feedback_requests r ON r.id = f.request_id ORDER BY f.id DESC"),
+    env.DB.prepare("SELECT id, feedback_id, author, body, created_at FROM feedback_replies ORDER BY id ASC"),
+    env.DB.prepare("SELECT id, prompt, answered_at, created_at FROM feedback_requests ORDER BY id DESC"),
+    env.DB.prepare("SELECT glasses, shared, updated_at FROM rating WHERE id = 1"),
+  ]);
+  const byFb = {};
+  for (const r of replies.results) (byFb[r.feedback_id] ||= []).push(r);
+  const items = fb.results.map((f) => ({ ...f, allow_reply: !!f.allow_reply, replies: byFb[f.id] || [] }));
+  return json({ items, requests: requests.results, rating: visibleRating(rating.results[0], user) });
+}
+
+// The rating only leaves the server for Semaj if Naomi chose to share it.
+function visibleRating(row, user) {
+  const r = row || { glasses: 0, shared: 0, updated_at: null };
+  if (user.who === "naomi" || r.shared) return { glasses: r.glasses, shared: !!r.shared, updated_at: r.updated_at };
+  return { glasses: null, shared: false, updated_at: null };
+}
+
+async function feedbackSummary(env, user) {
+  if (user.who === "semaj") {
+    const row = await env.DB.prepare("SELECT COUNT(*) AS n, MAX(id) AS latest FROM feedback WHERE read_at IS NULL").first();
+    return json({ unread: row.n, latest: row.latest || 0 });
+  }
+  const row = await env.DB.prepare("SELECT COUNT(*) AS n, MAX(id) AS latest FROM feedback_requests WHERE answered_at IS NULL").first();
+  return json({ openRequests: row.n, latest: row.latest || 0 });
+}
+
+async function createFeedback(request, env) {
+  const { body, allow_reply, request_id } = await readJson(request);
+  const text = String(body || "").trim();
+  if (!text || text.length > 20_000) throw httpError(400, "Feedback is empty or too long.");
+  const reqId = request_id ? Number(request_id) : null;
+  if (reqId) {
+    const req = await env.DB.prepare("SELECT id FROM feedback_requests WHERE id = ?").bind(reqId).first();
+    if (!req) throw httpError(404, "That request no longer exists.");
+  }
+  const stmts = [
+    env.DB.prepare("INSERT INTO feedback (body, allow_reply, request_id) VALUES (?, ?, ?)").bind(text, allow_reply ? 1 : 0, reqId),
+  ];
+  if (reqId) stmts.push(env.DB.prepare("UPDATE feedback_requests SET answered_at = datetime('now') WHERE id = ? AND answered_at IS NULL").bind(reqId));
+  await env.DB.batch(stmts);
+  return json({ ok: true }, 201);
+}
+
+async function addFeedbackReply(request, env, id, user) {
+  const { body } = await readJson(request);
+  const text = String(body || "").trim();
+  if (!text || text.length > 5000) throw httpError(400, "Reply is empty or too long.");
+  const fb = await env.DB.prepare("SELECT allow_reply FROM feedback WHERE id = ?").bind(id).first();
+  if (!fb) throw httpError(404, "Feedback not found.");
+  if (!fb.allow_reply) throw httpError(403, "Naomi turned replies off for this note.");
+  await env.DB.prepare("INSERT INTO feedback_replies (feedback_id, author, body) VALUES (?, ?, ?)").bind(id, user.who, text).run();
+  return json({ ok: true }, 201);
+}
+
+function naomiOnly(user) {
+  if (user.who !== "naomi") throw httpError(403, "Only Naomi can do that.");
 }
 
 // ---------- posts ----------

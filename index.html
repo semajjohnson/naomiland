@@ -38,6 +38,7 @@
         <button class="tab" data-tab="letters" role="tab">daily letters</button>
         <button class="tab" data-tab="promises" role="tab">my process &amp; promises</button>
         <button class="tab" data-tab="facetime" role="tab">facetime</button>
+        <button class="tab" data-tab="feedback" role="tab">feedback <span id="fb-badge" class="tab-badge" hidden></span></button>
       </nav>
       <div class="whoami">
         <span id="who-label"></span>
@@ -115,8 +116,67 @@
           </div>
         </div>
       </section>
+
+      <!-- FEEDBACK BOX -->
+      <section id="tab-feedback" class="tab-panel" hidden>
+        <div class="window">
+          <div class="titlebar"><span>semaj_rating.exe</span><span class="dots"><i></i><i></i><i></i></span></div>
+          <div class="window-body rating-body">
+            <p id="rating-caption" class="pixel-h center-text"></p>
+            <div id="milk-row" class="milk-row"></div>
+            <p id="rating-sub" class="muted center-text"></p>
+            <label id="rating-share-wrap" class="check-label" hidden>
+              <input type="checkbox" id="rating-share" /> let semaj see my rating
+            </label>
+          </div>
+        </div>
+
+        <div id="req-window" class="window">
+          <div class="titlebar"><span id="req-title">feedback_requests.txt</span><span class="dots"><i></i><i></i><i></i></span></div>
+          <div class="window-body stack">
+            <form id="req-form" class="stack" hidden>
+              <label>ask naomi for feedback
+                <textarea id="req-text" rows="2" maxlength="2000" required placeholder="how did I do with ... this week?"></textarea>
+              </label>
+              <div class="row end"><button class="btn primary" type="submit">send request ♥</button></div>
+            </form>
+            <div id="req-list"></div>
+          </div>
+        </div>
+
+        <div id="fb-composer" class="window" hidden>
+          <div class="titlebar"><span>new_feedback.txt</span><span class="dots"><i></i><i></i><i></i></span></div>
+          <form id="fb-form" class="window-body stack">
+            <div id="fb-answering" class="banner" hidden></div>
+            <label>your feedback for semaj
+              <textarea id="fb-text" rows="5" maxlength="20000" required placeholder="something I loved, something I need, something to work on..."></textarea>
+            </label>
+            <div class="row" style="justify-content:space-between;align-items:center">
+              <label class="check-label"><input type="checkbox" id="fb-allow" checked /> semaj can reply to this</label>
+              <button class="btn primary" type="submit">send feedback ♥</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="fb-list"></div>
+      </section>
     </main>
     <footer class="site-footer">made with ♥ by semaj</footer>
+  </div>
+
+  <!-- pop-up notice (new feedback / new request) -->
+  <div id="notice" class="notice-backdrop" hidden>
+    <section class="window notice" role="alertdialog" aria-labelledby="notice-text">
+      <div class="titlebar"><span>new_message.alert</span><span class="dots"><i></i><i></i><i></i></span></div>
+      <div class="window-body">
+        <div class="pixel-heart big" aria-hidden="true"></div>
+        <p id="notice-text"></p>
+        <div class="row" style="justify-content:center">
+          <button id="notice-later" class="btn ghost">later</button>
+          <button id="notice-go" class="btn primary">open feedback</button>
+        </div>
+      </div>
+    </section>
   </div>
 
   <div id="toast" class="toast" role="status" hidden></div>

@@ -9,7 +9,8 @@ const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const NAMES = { naomi: "Naomi", semaj: "Semaj" };
 
 const $ = (s) => document.querySelector(s);
-const state = { token: null, user: null, posts: [], doc: null, week: mondayOf(new Date()), cal: null, editingPostId: null };
+const state = { token: null, user: null, posts: [], doc: null, week: mondayOf(new Date()), cal: null, editingPostId: null,
+  fb: null, answering: null, pollTimer: null };
 
 // ---------- storage (wrapped: can throw in some browsers) ----------
 const store = {
@@ -72,6 +73,8 @@ $("#login-form").addEventListener("submit", async (e) => {
 
 $("#logout-btn").addEventListener("click", logout);
 function logout() {
+  clearInterval(state.pollTimer); state.pollTimer = null;
+  $("#notice").hidden = true;
   state.token = null; state.user = null; store.del("nl_token");
   showLogin();
 }
@@ -86,13 +89,18 @@ function enterApp(user) {
   $("#doc-edit").hidden = !isAdmin;
   $("#them-name").textContent = isAdmin ? NAMES.naomi : NAMES.semaj;
   $("#post-date").value = isoDate(new Date());
+  $("#req-form").hidden = !isAdmin;
+  $("#fb-composer").hidden = isAdmin;
+  $("#rating-share-wrap").hidden = isAdmin;
+  $("#req-title").textContent = isAdmin ? "feedback_requests.txt" : "semaj_is_asking.txt";
   showTab(location.hash.slice(1) || store.get("nl_tab") || "letters");
+  startFeedbackPolling();
 }
 
 // ---------- tabs ----------
 document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => showTab(t.dataset.tab)));
 function showTab(name) {
-  if (!["letters", "promises", "facetime"].includes(name)) name = "letters";
+  if (!["letters", "promises", "facetime", "feedback"].includes(name)) name = "letters";
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
   document.querySelectorAll(".tab-panel").forEach((p) => (p.hidden = p.id !== "tab-" + name));
   store.set("nl_tab", name);
@@ -100,6 +108,7 @@ function showTab(name) {
   if (name === "letters") loadPosts();
   if (name === "promises") loadDoc();
   if (name === "facetime") loadWeek();
+  if (name === "feedback") loadFeedback();
 }
 
 // =====================================================
@@ -382,6 +391,244 @@ $("#ft-banner").addEventListener("click", async (e) => {
   const ok = await guard(() => api("/facetime", { method: "PUT", body: { week: state.cal.week, slot: null } }), "un-locked");
   if (ok) loadWeek();
 });
+
+// =====================================================
+// FEEDBACK BOX
+// =====================================================
+const isSemaj = () => state.user?.who === "semaj";
+
+async function loadFeedback() {
+  try {
+    state.fb = await api("/feedback");
+    renderRating(); renderRequests(); renderFeedback();
+    checkFeedback(true);
+  } catch (err) { toast(err.message); }
+}
+
+// ---- semaj rating: 5 glasses of milk ----
+function milkGlass(i, filled, { readonly = false, pour = false, delay = 0, secret = false } = {}) {
+  return `<button class="milk ${filled ? "full" : ""} ${pour ? "pour" : ""} ${secret ? "secret" : ""}" data-g="${i}"
+      style="--d:${delay}" ${readonly ? "disabled" : ""} aria-label="${i} glass${i > 1 ? "es" : ""} of milk">
+    <span class="glass"><span class="fill"></span><i class="bub b1"></i><i class="bub b2"></i><i class="bub b3"></i></span>
+  </button>`;
+}
+
+function renderRating(prev = null) {
+  const r = state.fb.rating;
+  const hidden = r.glasses === null;
+  const g = r.glasses || 0;
+  $("#milk-row").innerHTML = [1, 2, 3, 4, 5].map((i) =>
+    milkGlass(i, !hidden && i <= g, {
+      readonly: isSemaj(), secret: hidden,
+      pour: prev !== null && i <= g && i > prev, delay: prev !== null ? i - prev - 1 : 0,
+    })).join("");
+  $("#milk-row").classList.toggle("locked", hidden);
+  const words = ["no milk yet...", "1 glass. we have work to do.", "2 glasses. getting there.", "3 glasses. not bad, semaj.", "4 glasses! almost full.", "5 glasses!! certified good boyfriend."];
+  if (isSemaj()) {
+    $("#rating-caption").textContent = "your semaj rating";
+    $("#rating-sub").textContent = hidden
+      ? "🔒 naomi is keeping her rating private for now."
+      : `${words[g]} · updated ${r.updated_at ? prettyStamp(r.updated_at) : "—"}`;
+  } else {
+    $("#rating-caption").textContent = "rate semaj in glasses of milk";
+    $("#rating-sub").textContent = `${words[g]} ${r.shared ? "· semaj can see this ♥" : "· 🔒 only you can see this"}`;
+    $("#rating-share").checked = !!r.shared;
+  }
+}
+
+$("#milk-row").addEventListener("click", async (e) => {
+  const b = e.target.closest(".milk");
+  if (!b || isSemaj()) return;
+  const r = state.fb.rating, prev = r.glasses || 0;
+  let g = Number(b.dataset.g);
+  if (g === prev) g -= 1; // tap the top glass again to empty it
+  r.glasses = g;
+  renderRating(prev);
+  await guard(() => api("/rating", { method: "PUT", body: { glasses: g, shared: r.shared } }));
+});
+$("#rating-share").addEventListener("change", async (e) => {
+  const r = state.fb.rating;
+  r.shared = e.target.checked;
+  renderRating();
+  await guard(() => api("/rating", { method: "PUT", body: { glasses: r.glasses || 0, shared: r.shared } }),
+    r.shared ? "semaj can see your rating now" : "rating is private 🔒");
+});
+
+// ---- feedback requests ----
+function renderRequests() {
+  const reqs = state.fb.requests;
+  const box = $("#req-list");
+  if (isSemaj()) {
+    $("#req-window").hidden = false;
+    box.innerHTML = reqs.length ? reqs.map((q) => `
+      <div class="req ${q.answered_at ? "done" : ""}">
+        <p>“${esc(q.prompt)}”</p>
+        <div class="meta"><span>asked ${prettyStamp(q.created_at)} · ${q.answered_at ? "answered ✓" : "waiting for naomi..."}</span>
+          <button class="del" data-rdel="${q.id}" title="delete request">✕</button></div>
+      </div>`).join("") : `<p class="muted">you haven't asked for feedback yet.</p>`;
+    return;
+  }
+  const open = reqs.filter((q) => !q.answered_at);
+  $("#req-window").hidden = !open.length;
+  box.innerHTML = open.map((q) => `
+    <div class="req">
+      <p>“${esc(q.prompt)}”</p>
+      <div class="meta"><span>asked ${prettyStamp(q.created_at)}</span>
+        <button class="btn small primary" data-answer="${q.id}">answer this</button></div>
+    </div>`).join("");
+}
+
+$("#req-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const ok = await guard(() => api("/feedback-requests", { method: "POST", body: { prompt: $("#req-text").value } }), "request sent ♥");
+  if (ok) { $("#req-text").value = ""; loadFeedback(); }
+});
+$("#req-list").addEventListener("click", async (e) => {
+  const t = e.target;
+  if (t.dataset.rdel && confirmInline(t, "delete?")) {
+    await guard(() => api(`/feedback-requests/${t.dataset.rdel}`, { method: "DELETE" }));
+    loadFeedback();
+  }
+  if (t.dataset.answer) setAnswering(Number(t.dataset.answer));
+});
+
+function setAnswering(id) {
+  state.answering = id;
+  const q = state.fb?.requests.find((x) => x.id === id);
+  const b = $("#fb-answering");
+  b.hidden = !q;
+  if (q) {
+    b.innerHTML = `<span>answering: “${esc(q.prompt)}”</span><button type="button" class="btn small ghost" id="fb-unanswer">don't link</button>`;
+    $("#fb-composer").scrollIntoView({ behavior: "smooth", block: "center" });
+    $("#fb-text").focus({ preventScroll: true });
+  }
+}
+$("#fb-answering").addEventListener("click", (e) => { if (e.target.id === "fb-unanswer") setAnswering(null); });
+
+// ---- sending feedback (naomi) ----
+$("#fb-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const body = { body: $("#fb-text").value, allow_reply: $("#fb-allow").checked, request_id: state.answering };
+  const ok = await guard(() => api("/feedback", { method: "POST", body }), "feedback sent ♥");
+  if (ok) { $("#fb-text").value = ""; $("#fb-allow").checked = true; setAnswering(null); loadFeedback(); }
+});
+
+// ---- feedback notes ----
+function renderFeedback() {
+  const items = state.fb.items;
+  const semaj = isSemaj();
+  const box = $("#fb-list");
+  if (!items.length) {
+    box.innerHTML = `<div class="window"><div class="window-body empty muted">${semaj ? "no feedback yet." : "nothing sent yet. your notes will show up here."}</div></div>`;
+    return;
+  }
+  box.innerHTML = items.map((f) => {
+    const unread = !f.read_at;
+    const status = semaj
+      ? `<button class="btn small ${unread ? "primary" : ""}" data-read="${f.id}" data-to="${unread ? 1 : 0}">${unread ? "mark read ✓" : "mark unread"}</button>`
+      : `<span class="muted">${unread ? "not read yet" : "✓ read by semaj " + prettyStamp(f.read_at)}</span>
+         <span class="row">
+           <button class="btn small" data-allow="${f.id}" data-to="${f.allow_reply ? 0 : 1}">${f.allow_reply ? "turn replies off" : "let semaj reply"}</button>
+           <button class="btn small ghost" data-fdel="${f.id}">delete</button>
+         </span>`;
+    const replies = f.replies.map((c) => `
+      <div class="comment ${c.author}">
+        <div class="meta"><span>${NAMES[c.author] || c.author} · ${prettyStamp(c.created_at)}</span>
+          ${c.author === state.user.who ? `<button class="del" data-rpdel="${c.id}" title="delete">✕</button>` : ""}
+        </div>
+        <p>${esc(c.body)}</p>
+      </div>`).join("");
+    const thread = f.allow_reply
+      ? `<div class="comments"><h4>${f.replies.length ? "replies" : "replies are on"}</h4>${replies}
+          <form class="comment-form" data-fb="${f.id}">
+            <textarea rows="1" placeholder="${semaj ? "reply to naomi..." : "write back..."}" required></textarea>
+            <button class="btn small primary" type="submit">send</button>
+          </form></div>`
+      : `<div class="comments"><h4>${semaj ? "naomi didn't ask for a reply on this one" : "replies are off"}</h4>${replies}</div>`;
+    return `
+    <article class="window fb-note ${unread && semaj ? "unread" : ""}" id="fb-${f.id}">
+      <div class="titlebar"><span>feedback_${f.created_at.slice(0, 10)}.txt${unread && semaj ? " · new!" : ""}</span><span class="dots"><i></i><i></i><i></i></span></div>
+      <div class="window-body">
+        ${f.request_prompt ? `<div class="answer-to">re: “${esc(f.request_prompt)}”</div>` : ""}
+        <div class="prose">${md(f.body)}</div>
+        <div class="fb-status"><span class="stamp">${prettyStamp(f.created_at)}</span>${status}</div>
+        ${thread}
+      </div>
+    </article>`;
+  }).join("");
+}
+
+$("#fb-list").addEventListener("click", async (e) => {
+  const t = e.target;
+  if (t.dataset.read) {
+    const ok = await guard(() => api(`/feedback/${t.dataset.read}/read`, { method: "PUT", body: { read: t.dataset.to === "1" } }),
+      t.dataset.to === "1" ? "marked read ✓" : "marked unread");
+    if (ok) loadFeedback();
+  }
+  if (t.dataset.allow) {
+    const ok = await guard(() => api(`/feedback/${t.dataset.allow}/allow-reply`, { method: "PUT", body: { allow_reply: t.dataset.to === "1" } }),
+      t.dataset.to === "1" ? "semaj can reply now" : "replies off");
+    if (ok) loadFeedback();
+  }
+  if (t.dataset.fdel && confirmInline(t, "sure? tap again")) {
+    await guard(() => api(`/feedback/${t.dataset.fdel}`, { method: "DELETE" }), "deleted");
+    loadFeedback();
+  }
+  if (t.dataset.rpdel && confirmInline(t, "delete?")) {
+    await guard(() => api(`/feedback-replies/${t.dataset.rpdel}`, { method: "DELETE" }));
+    loadFeedback();
+  }
+});
+$("#fb-list").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.target;
+  const ta = form.querySelector("textarea");
+  const ok = await guard(() => api(`/feedback/${form.dataset.fb}/replies`, { method: "POST", body: { body: ta.value } }), "sent ♥");
+  if (ok) loadFeedback();
+});
+$("#fb-list").addEventListener("keydown", (e) => {
+  if (e.target.matches(".comment-form textarea") && e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    e.target.form.requestSubmit();
+  }
+});
+
+// ---- badge + pop-up: new feedback (semaj) / new request (naomi) ----
+function startFeedbackPolling() {
+  clearInterval(state.pollTimer);
+  checkFeedback();
+  state.pollTimer = setInterval(checkFeedback, 60_000);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && state.user) checkFeedback(); });
+
+async function checkFeedback(quiet = false) {
+  if (!state.user) return;
+  let sum;
+  try { sum = await api("/feedback/summary"); } catch { return; }
+  const n = isSemaj() ? sum.unread : sum.openRequests;
+  const badge = $("#fb-badge");
+  badge.hidden = !n; badge.textContent = n;
+
+  const key = "nl_fb_seen_" + state.user.who;
+  const seen = Number(store.get(key) || 0);
+  if (!n || sum.latest <= seen) return;
+  store.set(key, sum.latest);
+  const onTab = !$("#tab-feedback").hidden;
+  if (onTab) { if (!quiet) loadFeedback(); return; } // already looking at it
+  showNotice(isSemaj()
+    ? (n === 1 ? "naomi sent you feedback ♥" : `you have ${n} unread feedback notes from naomi ♥`)
+    : (n === 1 ? "semaj is asking for your feedback ♥" : `semaj has ${n} feedback requests for you ♥`));
+}
+
+function showNotice(text) {
+  $("#notice-text").textContent = text;
+  $("#notice").hidden = false;
+  $("#notice-go").focus();
+}
+$("#notice-later").addEventListener("click", () => ($("#notice").hidden = true));
+$("#notice-go").addEventListener("click", () => { $("#notice").hidden = true; showTab("feedback"); });
+$("#notice").addEventListener("click", (e) => { if (e.target.id === "notice") $("#notice").hidden = true; });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#notice").hidden = true; });
 
 // =====================================================
 // helpers

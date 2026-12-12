@@ -45,3 +45,41 @@ CREATE TABLE IF NOT EXISTS facetime (
   set_by     TEXT NOT NULL,
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- ---------- Feedback box ----------
+-- Notes Naomi sends Semaj. read_at is set when Semaj marks it read.
+CREATE TABLE IF NOT EXISTS feedback (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  body        TEXT NOT NULL,
+  allow_reply INTEGER NOT NULL DEFAULT 0,  -- 1 = Naomi lets Semaj reply
+  request_id  INTEGER,                     -- set if it answers a feedback request
+  read_at     TEXT,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS feedback_replies (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  feedback_id INTEGER NOT NULL REFERENCES feedback(id) ON DELETE CASCADE,
+  author      TEXT NOT NULL,               -- 'naomi' or 'semaj'
+  body        TEXT NOT NULL,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_feedback_replies ON feedback_replies(feedback_id);
+
+-- Semaj asking Naomi for feedback.
+CREATE TABLE IF NOT EXISTS feedback_requests (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  prompt      TEXT NOT NULL,
+  answered_at TEXT,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Naomi's "semaj rating": 0-5 glasses of milk. Single row, id = 1.
+-- shared = 0 means only Naomi can see it (enforced by the API).
+CREATE TABLE IF NOT EXISTS rating (
+  id         INTEGER PRIMARY KEY CHECK (id = 1),
+  glasses    INTEGER NOT NULL DEFAULT 0 CHECK (glasses BETWEEN 0 AND 5),
+  shared     INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT
+);
+INSERT OR IGNORE INTO rating (id, glasses, shared) VALUES (1, 0, 0);

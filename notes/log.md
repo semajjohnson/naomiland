@@ -39,6 +39,30 @@
   `styles.css` and `robots.txt`, so `notes/` and `worker/` aren't served on the site.
 - Verified the new tagline is live and `/notes/context.md` returns a 404.
 
+## 2026-12-12: feedback box
+
+- New **feedback** tab (4th tab).
+  - Naomi sends notes; per note she chooses whether Semaj can reply (can toggle later) and can delete her notes.
+  - Semaj marks notes read/unread anytime; Naomi sees "✓ read by semaj <time>".
+  - Replies: thread on a note, only while Naomi has replies on (enforced by the API).
+  - Feedback requests: Semaj asks a question; Naomi taps "answer this" and her note is linked
+    to it, and the request is marked answered.
+  - Semaj rating: 5 animated pixel glasses of milk (pour, slosh, bubbles; tap the top glass again
+    to empty it). Naomi chooses private/shared. When private, the API returns `glasses: null` to
+    Semaj, so the number never reaches his browser.
+  - Notifications: badge on the tab (Semaj: unread notes, Naomi: open requests) plus a pop-up
+    window. The page checks `/feedback/summary` every 60s and when the tab regains focus. The
+    "already notified" id is stored per browser in localStorage (`nl_fb_seen_<who>`).
+- DB: new tables `feedback`, `feedback_replies`, `feedback_requests`, `rating` (added to
+  `schema.sql`; re-running `npm run db:init` is safe because everything is `IF NOT EXISTS` / `OR IGNORE`).
+- API: `GET /feedback`, `GET /feedback/summary`, `POST /feedback`, `DELETE /feedback/:id`,
+  `PUT /feedback/:id/read`, `PUT /feedback/:id/allow-reply`, `POST /feedback/:id/replies`,
+  `DELETE /feedback-replies/:id`, `POST|DELETE /feedback-requests[/:id]`, `PUT /rating`.
+- Layout: under 1180px wide the tabs move to their own row; on phones they're a 2×2 grid.
+- Tested locally (wrangler dev + local D1): 18 API checks for permissions and privacy, plus
+  headless-Chromium screenshots for both users on desktop and phone.
+- Gotcha: `pkill -f <pattern>` inside a bash command can kill that same shell. Kill by PID instead.
+
 ## To do
 
 - [x] Set `ADMIN_PASS`: `cd worker && npx wrangler secret put ADMIN_PASS`
