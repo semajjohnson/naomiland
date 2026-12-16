@@ -463,7 +463,8 @@ function renderRequests() {
     box.innerHTML = reqs.length ? reqs.map((q) => `
       <div class="req ${q.answered_at ? "done" : ""}">
         <p>“${esc(q.prompt)}”</p>
-        <div class="meta"><span>asked ${prettyStamp(q.created_at)} · ${q.answered_at ? "answered ✓" : "waiting for naomi..."}</span>
+        <div class="meta"><span>asked ${prettyStamp(q.created_at)} · ${
+          q.answered_at ? "answered ✓" : q.dismissed_at ? "naomi cleared it" : q.seen_at ? "naomi has seen it" : "waiting for naomi..."}</span>
           <button class="del" data-rdel="${q.id}" title="delete request">✕</button></div>
       </div>`).join("") : `<p class="muted">you haven't asked for feedback yet.</p>`;
     return;
@@ -471,10 +472,13 @@ function renderRequests() {
   const open = reqs.filter((q) => !q.answered_at);
   $("#req-window").hidden = !open.length;
   box.innerHTML = open.map((q) => `
-    <div class="req">
+    <div class="req ${q.dismissed_at ? "done" : ""}">
       <p>“${esc(q.prompt)}”</p>
-      <div class="meta"><span>asked ${prettyStamp(q.created_at)}</span>
-        <button class="btn small primary" data-answer="${q.id}">answer this</button></div>
+      <div class="meta"><span>asked ${prettyStamp(q.created_at)}${q.dismissed_at ? " · cleared" : ""}</span>
+        <span class="row">
+          ${q.dismissed_at ? "" : `<button class="btn small ghost" data-clear="${q.id}">clear</button>`}
+          <button class="btn small primary" data-answer="${q.id}">answer this</button>
+        </span></div>
     </div>`).join("");
 }
 
@@ -490,6 +494,11 @@ $("#req-list").addEventListener("click", async (e) => {
     loadFeedback();
   }
   if (t.dataset.answer) setAnswering(Number(t.dataset.answer));
+  if (t.dataset.clear) {
+    const ok = await guard(() => api(`/feedback-requests/${t.dataset.clear}/dismiss`, { method: "PUT", body: { dismissed: true } }),
+      "cleared, you can still answer it anytime");
+    if (ok) { loadFeedback(); checkFeedback(true); }
+  }
 });
 
 function setAnswering(id) {
@@ -609,23 +618,35 @@ async function checkFeedback(quiet = false) {
   const badge = $("#fb-badge");
   badge.hidden = !n; badge.textContent = n;
 
-  const key = "nl_fb_seen_" + state.user.who;
-  const seen = Number(store.get(key) || 0);
-  if (!n || sum.latest <= seen) return;
-  store.set(key, sum.latest);
   const onTab = !$("#tab-feedback").hidden;
-  if (onTab) { if (!quiet) loadFeedback(); return; } // already looking at it
-  showNotice(isSemaj()
-    ? (n === 1 ? "naomi sent you feedback ♥" : `you have ${n} unread feedback notes from naomi ♥`)
-    : (n === 1 ? "semaj is asking for your feedback ♥" : `semaj has ${n} feedback requests for you ♥`));
+  if (isSemaj()) {
+    const key = "nl_fb_seen_semaj";
+    const seen = Number(store.get(key) || 0);
+    if (!n || sum.latest <= seen) return;
+    store.set(key, sum.latest);
+    if (onTab) { if (!quiet) loadFeedback(); return; } // already looking at it
+    showNotice(n === 1 ? "naomi sent you feedback ♥" : `you have ${n} unread feedback notes from naomi ♥`);
+    return;
+  }
+  // Naomi: the server remembers which requests already popped up, so each one shows once, on any device.
+  if (!sum.unseen) return;
+  api("/feedback-requests/seen", { method: "PUT", body: {} }).catch(() => {});
+  if (onTab) { if (!quiet) loadFeedback(); return; }
+  showNotice(sum.unseen === 1 ? "semaj is asking for your feedback ♥" : `semaj has ${sum.unseen} new feedback requests for you ♥`);
 }
 
 function showNotice(text) {
   $("#notice-text").textContent = text;
+  $("#notice-clear").hidden = isSemaj();
   $("#notice").hidden = false;
   $("#notice-go").focus();
 }
 $("#notice-later").addEventListener("click", () => ($("#notice").hidden = true));
+$("#notice-clear").addEventListener("click", async () => {
+  $("#notice").hidden = true;
+  const ok = await guard(() => api("/feedback-requests/all/dismiss", { method: "PUT", body: { dismissed: true } }), "cleared ♥");
+  if (ok) { checkFeedback(true); if (!$("#tab-feedback").hidden) loadFeedback(); }
+});
 $("#notice-go").addEventListener("click", () => { $("#notice").hidden = true; showTab("feedback"); });
 $("#notice").addEventListener("click", (e) => { if (e.target.id === "notice") $("#notice").hidden = true; });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#notice").hidden = true; });

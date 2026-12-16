@@ -174,6 +174,23 @@ async function route(request, env) {
     const r = await env.DB.prepare("INSERT INTO feedback_requests (prompt) VALUES (?)").bind(text).run();
     return json({ ok: true, id: r.meta.last_row_id }, 201);
   }
+  if (path === "/feedback-requests/seen" && m === "PUT") {
+    naomiOnly(user);
+    await env.DB.prepare("UPDATE feedback_requests SET seen_at = datetime('now') WHERE seen_at IS NULL").run();
+    return json({ ok: true });
+  }
+  if ((mm = path.match(/^\/feedback-requests\/(\d+|all)\/dismiss$/)) && m === "PUT") {
+    naomiOnly(user);
+    const { dismissed = true } = await readJson(request);
+    const set = dismissed ? "dismissed_at = datetime('now'), seen_at = COALESCE(seen_at, datetime('now'))" : "dismissed_at = NULL";
+    if (mm[1] === "all") {
+      await env.DB.prepare(`UPDATE feedback_requests SET ${set} WHERE answered_at IS NULL AND dismissed_at IS NULL`).run();
+    } else {
+      const r = await env.DB.prepare(`UPDATE feedback_requests SET ${set} WHERE id = ?`).bind(Number(mm[1])).run();
+      if (!r.meta.changes) throw httpError(404, "Request not found.");
+    }
+    return json({ ok: true });
+  }
   if ((mm = path.match(/^\/feedback-requests\/(\d+)$/)) && m === "DELETE") {
     admin(user);
     await env.DB.prepare("DELETE FROM feedback_requests WHERE id = ?").bind(Number(mm[1])).run();
@@ -200,7 +217,7 @@ async function listFeedback(env, user) {
   const [fb, replies, requests, rating] = await env.DB.batch([
     env.DB.prepare("SELECT f.id, f.body, f.allow_reply, f.request_id, f.read_at, f.created_at, r.prompt AS request_prompt FROM feedback f LEFT JOIN feedback_requests r ON r.id = f.request_id ORDER BY f.id DESC"),
     env.DB.prepare("SELECT id, feedback_id, author, body, created_at FROM feedback_replies ORDER BY id ASC"),
-    env.DB.prepare("SELECT id, prompt, answered_at, created_at FROM feedback_requests ORDER BY id DESC"),
+    env.DB.prepare("SELECT id, prompt, answered_at, seen_at, dismissed_at, created_at FROM feedback_requests ORDER BY id DESC"),
     env.DB.prepare("SELECT glasses, shared, updated_at FROM rating WHERE id = 1"),
   ]);
   const byFb = {};
@@ -221,8 +238,11 @@ async function feedbackSummary(env, user) {
     const row = await env.DB.prepare("SELECT COUNT(*) AS n, MAX(id) AS latest FROM feedback WHERE read_at IS NULL").first();
     return json({ unread: row.n, latest: row.latest || 0 });
   }
-  const row = await env.DB.prepare("SELECT COUNT(*) AS n, MAX(id) AS latest FROM feedback_requests WHERE answered_at IS NULL").first();
-  return json({ openRequests: row.n, latest: row.latest || 0 });
+  // Badge: requests not answered and not cleared. Pop-up: only ones never shown before.
+  const row = await env.DB.prepare(
+    "SELECT COUNT(*) AS n, SUM(seen_at IS NULL) AS unseen FROM feedback_requests WHERE answered_at IS NULL AND dismissed_at IS NULL"
+  ).first();
+  return json({ openRequests: row.n, unseen: row.unseen || 0 });
 }
 
 async function createFeedback(request, env) {

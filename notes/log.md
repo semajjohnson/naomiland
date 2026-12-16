@@ -63,6 +63,25 @@
   headless-Chromium screenshots for both users on desktop and phone.
 - Gotcha: `pkill -f <pattern>` inside a bash command can kill that same shell. Kill by PID instead.
 
+## 2026-12-16: feedback request pop-up fix
+
+- Bug: Naomi got the "semaj is asking for your feedback" pop-up every time she opened the site.
+  Which pop-ups she had seen was stored only in localStorage, which her browser kept
+  wiping (private tabs and in-app browsers do this).
+- Fix: tracked on the server instead. New columns `feedback_requests.seen_at` and `dismissed_at`.
+  - Pop-up: shows only for requests with `seen_at` NULL, then `PUT /feedback-requests/seen`
+    sets it, so each request pops up once on any device.
+  - Clear: a **clear** button on the pop-up (`PUT /feedback-requests/all/dismiss`) and on each
+    request card (`PUT /feedback-requests/:id/dismiss`). Cleared requests leave the badge but stay
+    on her page, still answerable.
+  - `/feedback/summary` for Naomi now returns `{ openRequests, unseen }`: the badge counts
+    unanswered, uncleared requests, and the pop-up shows when `unseen > 0`.
+  - Semaj sees each request's status: waiting / naomi has seen it / naomi cleared it / answered ✓.
+- Migration run on the live DB: `ALTER TABLE feedback_requests ADD COLUMN seen_at TEXT;` and
+  `... ADD COLUMN dismissed_at TEXT;` (`schema.sql` has them for fresh installs). Marked the
+  one existing request as seen so it won't pop up again.
+- Semaj's pop-up (new feedback) still uses localStorage; marking notes read clears his badge.
+
 ## To do
 
 - [x] Set `ADMIN_PASS`: `cd worker && npx wrangler secret put ADMIN_PASS`

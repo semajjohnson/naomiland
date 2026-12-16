@@ -71,8 +71,13 @@ CREATE TABLE IF NOT EXISTS feedback_requests (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   prompt      TEXT NOT NULL,
   answered_at TEXT,
+  seen_at      TEXT,                       -- pop-up shown to Naomi (shown once, any device)
+  dismissed_at TEXT,                       -- Naomi cleared the notification
   created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
+-- Existing databases (created before 2026-12-16) need these once:
+--   ALTER TABLE feedback_requests ADD COLUMN seen_at TEXT;
+--   ALTER TABLE feedback_requests ADD COLUMN dismissed_at TEXT;
 
 -- Naomi's "semaj rating": 0-5 glasses of milk. Single row, id = 1.
 -- shared = 0 means only Naomi can see it (enforced by the API).
